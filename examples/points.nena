@@ -1,0 +1,17 @@
+struct Point { x: int, y: int }
+
+fn move(p: Point, dx: int, dy: int) {
+    p.x = p.x + dx
+    p.y = p.y + dy
+}
+
+fn main() {
+    let points = [Point(0, 0), Point(3, 4)]
+    let i = 0
+    while i < len(points) {
+        move(points[i], 10, 20)
+        print(points[i].x)
+        print(points[i].y)
+        i = i + 1
+    }
+}
