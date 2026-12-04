@@ -1,0 +1,25 @@
+fn sort(a: [int]) {
+    let end = len(a) - 1
+    while end > 0 {
+        let i = 0
+        while i < end {
+            if a[i] > a[i + 1] {
+                let bigger = a[i]
+                a[i] = a[i + 1]
+                a[i + 1] = bigger
+            }
+            i = i + 1
+        }
+        end = end - 1
+    }
+}
+
+fn main() {
+    let numbers = [5, 2, 9, 1, 7]
+    sort(numbers)
+    let i = 0
+    while i < len(numbers) {
+        print(numbers[i])
+        i = i + 1
+    }
+}

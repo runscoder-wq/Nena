@@ -1,0 +1,8 @@
+fn area(radius: float) -> float {
+    return 3.14159 * radius * radius
+}
+
+fn main() {
+    print("Area of a circle with radius 2:")
+    print(area(2.0))
+}
