@@ -1,25 +1,20 @@
-fn sort(a: [int]) {
-    let end = len(a) - 1
-    while end > 0 {
-        let i = 0
-        while i < end {
-            if a[i] > a[i + 1] {
-                let bigger = a[i]
-                a[i] = a[i + 1]
-                a[i + 1] = bigger
+// Bubble sort: borrows the array with & so it can change it in place.
+void sort(int[]& a) {
+    for (int end = len(a) - 1; end > 0; end--) {
+        for (int i = 0; i < end; i++) {
+            if (a[i] > a[i + 1]) {
+                int bigger = a[i];
+                a[i] = a[i + 1];
+                a[i + 1] = bigger;
             }
-            i = i + 1
         }
-        end = end - 1
     }
 }
 
-fn main() {
-    let numbers = [5, 2, 9, 1, 7]
-    sort(numbers)
-    let i = 0
-    while i < len(numbers) {
-        print(numbers[i])
-        i = i + 1
+void main() {
+    int[] numbers = {5, 2, 9, 1, 7};
+    sort(numbers);
+    for (int i = 0; i < len(numbers); i++) {
+        print(numbers[i]);
     }
 }

@@ -1,17 +1,18 @@
-struct Point { x: int, y: int }
-
-fn move(p: Point, dx: int, dy: int) {
-    p.x = p.x + dx
-    p.y = p.y + dy
+struct Point {
+    int x;
+    int y;
 }
 
-fn main() {
-    let points = [Point(0, 0), Point(3, 4)]
-    let i = 0
-    while i < len(points) {
-        move(points[i], 10, 20)
-        print(points[i].x)
-        print(points[i].y)
-        i = i + 1
+void move(Point& p, int dx, int dy) {
+    p.x += dx;
+    p.y += dy;
+}
+
+void main() {
+    Point[] points = {Point(0, 0), Point(3, 4)};
+    for (int i = 0; i < len(points); i++) {
+        move(points[i], 10, 20);
+        print(points[i].x);
+        print(points[i].y);
     }
 }

@@ -1,13 +1,14 @@
-fn main() {
-    let n = 2
-    while n < 30 {
-        let is_prime = true
-        let d = 2
-        while d * d <= n {
-            if n / d * d == n { is_prime = false }
-            d = d + 1
+// Prints every prime number below 30.
+void main() {
+    for (int n = 2; n < 30; n++) {
+        bool isPrime = true;
+        for (int d = 2; d * d <= n; d++) {
+            if (n % d == 0) {
+                isPrime = false;
+            }
         }
-        if is_prime { print(n) }
-        n = n + 1
+        if (isPrime) {
+            print(n);
+        }
     }
 }

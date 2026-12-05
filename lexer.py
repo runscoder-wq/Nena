@@ -14,20 +14,21 @@ class CompileError(Exception):
 
 @dataclass
 class Token:
-    kind: str  # "int", "float", "str", "name", "symbol" or "end"
+    kind: str  # "int", "float", "string", "name", "symbol" or "end"
     text: str
     line: int
     column: int
 
 
 TOKEN = re.compile(
-    r"(?P<newline>\n)"
-    r"|(?P<space>[ \t\r]+)"
+    r"(?P<space>\s+)"
+    r"|(?P<comment>//[^\n]*|/\*.*?\*/)"
     r"|(?P<float>[0-9]+\.[0-9]+)"
     r"|(?P<int>[0-9]+)"
-    r'|(?P<str>"[^"\n]*")'
+    r'|(?P<string>"[^"\n]*")'
     r"|(?P<name>[A-Za-z_][A-Za-z0-9_]*)"
-    r"|(?P<symbol>->|==|!=|<=|>=|[-+*/=<>(){}\[\],:.])"
+    r"|(?P<symbol>\+\+|--|\+=|-=|\*=|/=|%=|&&|\|\||==|!=|<=|>=|[-+*/%=<>!&(){}\[\],;.])",
+    re.DOTALL,
 )
 
 
@@ -43,11 +44,14 @@ def tokenize(source):
             raise CompileError("text is missing its closing quote", line, column)
         if not match:
             raise CompileError(f"unexpected character '{source[position]}'", line, column)
+        if source.startswith("/*", position) and match.lastgroup != "comment":
+            raise CompileError("a comment is missing its closing */", line, column)
+        text = match.group()
+        if "\n" in text:
+            line += text.count("\n")
+            line_start = position + text.rindex("\n") + 1
         position = match.end()
-        if match.lastgroup == "newline":
-            line += 1
-            line_start = position
-        elif match.lastgroup != "space":
-            tokens.append(Token(match.lastgroup, match.group(), line, column))
+        if match.lastgroup not in ("space", "comment"):
+            tokens.append(Token(match.lastgroup, text, line, column))
     tokens.append(Token("end", "end of file", line, position - line_start + 1))
     return tokens

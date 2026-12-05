@@ -1,48 +1,54 @@
 """Stage 2: arrange the tokens into a tree that shows the program's structure.
 
 program    = (struct | function)*
-struct     = "struct" name "{" parameters "}"
-function   = "fn" name "(" parameters ")" ("->" type)? block
-parameters = (name ":" type) separated by ","
+struct     = "struct" name "{" (type name ";")* "}"
+function   = ("void" | type) name "(" parameters ")" block
+parameters = ("const"? type "&"? name) separated by ","
 block      = "{" statement* "}"
-statement  = "print" "(" expression ")"
-           | "append" "(" expression "," expression ")"
-           | "let" name (":" type)? "=" expression
-           | name ("[" expression "]" | "." name)* "=" expression
-           | "if" expression block ("else" (block | if-statement))?
-           | "while" expression block
-           | "return" expression?
+statement  = block
+           | "if" "(" expression ")" block ("else" (block | if-statement))?
+           | "while" "(" expression ")" block
+           | "for" "(" simple? ";" expression? ";" simple? ")" block
+           | "return" expression? ";"
+           | "print" "(" expression ")" ";"
+           | "append" "(" expression "," expression ")" ";"
+           | simple ";"
+simple     = type name "=" expression
            | call
+           | place ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expression
+           | place ("++" | "--")
+place      = name ("[" expression "]" | "." name)*
 expression = values joined by the operators in PRECEDENCE
 value      = single ("[" expression "]" | "." name)*
-single     = number | text | "true" | "false" | name | call
-           | "-" value | "not" comparison | ("int" | "float" | "len")? "(" expression ")"
-           | "[" expressions separated by "," "]"
+single     = number | text | "true" | "false" | name | call | "-" value | "!" value
+           | ("int" | "float" | "len" | "clone") "(" expression ")" | "(" expression ")"
+           | "{" expressions separated by "," "}"
 call       = name "(" expressions separated by "," ")"
-type       = "int" | "float" | "bool" | "str" | "[" type "]" | name
+type       = ("int" | "float" | "bool" | "string" | name) ("[" "]")*
 """
 from dataclasses import dataclass
 
 from lexer import CompileError, Token
 
-TYPES = {"int", "float", "bool", "str"}
+TYPES = {"int", "float", "bool", "string"}
 KEYWORDS = TYPES | {
-    "fn", "struct", "let", "print", "append", "len", "if", "else", "while", "return", "true", "false", "and", "or", "not",
+    "void", "struct", "const", "if", "else", "while", "for", "return", "print", "append", "len", "clone",
+    "true", "false",
 }
+ASSIGNMENTS = ("=", "+=", "-=", "*=", "/=", "%=")
 
 # Later rows are calculated first.
 PRECEDENCE = [
-    ("or",),
-    ("and",),
+    ("||",),
+    ("&&",),
     ("==", "!=", "<", "<=", ">", ">="),
     ("+", "-"),
-    ("*", "/"),
+    ("*", "/", "%"),
 ]
-COMPARISON = 2  # the row "not" applies to, so "not a == b" means "not (a == b)"
 
 
 def is_array(type):
-    return type is not None and type.startswith("[")  # such as "[int]"
+    return type is not None and type.endswith("[]")  # such as "int[]"
 
 
 def is_counted(type):
@@ -50,8 +56,20 @@ def is_counted(type):
     return type is not None and type not in TYPES
 
 
-# The checker adds two things to this tree for the code generator:
-# "type" on every expression and Let, and "created_by" (the Let or Parameter) wherever a variable is used.
+def is_place(node):
+    """A place holds a value that can be borrowed or changed: a variable, a field or an array item."""
+    return isinstance(node, (Variable, Field, Index))
+
+
+def root(node):
+    """The variable a place starts from: "team" in team.players[0].name."""
+    while isinstance(node, (Field, Index)):
+        node = node.owner
+    return node
+
+
+# The checker adds to this tree for the code generator: "type" on every expression,
+# "created_by" (the Let or Parameter) wherever a variable is used, and "parameters" on every call.
 
 @dataclass
 class Literal:
@@ -109,14 +127,21 @@ class Append:
 @dataclass
 class Let:
     name: Token
-    written_type: str  # None if the type is worked out from the value
+    type: str
     value: object
+    borrow = None  # only parameters can be borrowed
 
 
 @dataclass
 class Assign:
     target: object  # a Variable, an Index or a Field
+    operator: Token  # None for plain "=", or the "+=" or "++" that combines the old value with the new one
     value: object
+
+
+@dataclass
+class Block:
+    statements: list
 
 
 @dataclass
@@ -135,7 +160,7 @@ class While:
 @dataclass
 class Return:
     token: Token
-    value: object  # None for a plain "return"
+    value: object  # None for a plain "return;"
 
 
 @dataclass
@@ -148,13 +173,14 @@ class Call:
 class Parameter:
     name: Token
     type: str
+    borrow: str  # None, "read" for "const Player& p", or "write" for "Player& p"
 
 
 @dataclass
 class Function:
     name: Token
     parameters: list
-    returns: str  # None if it does not return a value
+    returns: str  # None for void
     body: list
 
 
@@ -182,6 +208,9 @@ class Parser:
     def current(self):
         return self.tokens[self.position]
 
+    def peek(self, distance):
+        return self.tokens[min(self.position + distance, len(self.tokens) - 1)]
+
     def advance(self):
         token = self.current
         self.position += 1
@@ -208,13 +237,18 @@ class Parser:
         while self.current.kind != "end":
             if self.accept("struct"):
                 name = self.name()
-                structs.append(Struct(name, self.bracketed(self.parameter, "{", "}"), name.text))
-                continue
-            self.expect("fn")
-            name = self.name()
-            parameters = self.bracketed(self.parameter)
-            returns = self.type() if self.accept("->") else None
-            functions.append(Function(name, parameters, returns, self.block()))
+                self.expect("{")
+                fields = []
+                while not self.accept("}"):
+                    type = self.type()
+                    fields.append(Parameter(self.name(), type, None))
+                    self.expect(";")
+                structs.append(Struct(name, fields, name.text))
+            else:
+                returns = None if self.accept("void") else self.type()
+                name = self.name()
+                parameters = self.bracketed(self.parameter)
+                functions.append(Function(name, parameters, returns, self.block()))
         known = {struct.name.text for struct in structs}
         for token in self.struct_types:
             if token.text not in known:
@@ -222,20 +256,26 @@ class Parser:
         return Program(structs, functions)
 
     def parameter(self):
-        name = self.name()
-        self.expect(":")
-        return Parameter(name, self.type())
+        read_only = self.accept("const")
+        type = self.type()
+        if self.accept("&"):
+            borrow = "read" if read_only else "write"
+        elif read_only:
+            self.fail("'&'")
+        else:
+            borrow = None
+        return Parameter(self.name(), type, borrow)
 
     def type(self):
-        if self.accept("["):
-            item_type = self.type()
-            self.expect("]")
-            return f"[{item_type}]"
         if self.at_name():
             self.struct_types.append(self.current)
         elif self.current.text not in TYPES:
             self.fail("a type")
-        return self.advance().text
+        type = self.advance().text
+        while self.accept("["):
+            self.expect("]")
+            type += "[]"
+        return type
 
     def bracketed(self, read_item, opening="(", closing=")"):
         """Read items separated by commas, inside brackets."""
@@ -255,45 +295,85 @@ class Parser:
         return statements
 
     def statement(self):
-        if self.accept("print"):
-            return Print(self.in_brackets())
-        if self.accept("let"):
-            name = self.name()
-            written_type = self.type() if self.accept(":") else None
-            self.expect("=")
-            return Let(name, written_type, self.expression())
-        if self.accept("append"):
-            self.expect("(")
-            array = self.expression()
-            self.expect(",")
-            value = self.expression()
-            self.expect(")")
-            return Append(array, value)
+        token = self.current
+        if token.text == "{":
+            return Block(self.block())
         if self.accept("if"):
-            condition = self.expression()
+            condition = self.in_brackets()
             then = self.block()
             otherwise = []
             if self.accept("else"):
                 otherwise = [self.statement()] if self.current.text == "if" else self.block()
             return If(condition, then, otherwise)
         if self.accept("while"):
-            return While(self.expression(), self.block())
-        token = self.current
+            return While(self.in_brackets(), self.block())
+        if self.accept("for"):
+            return self.for_loop()
+
         if self.accept("return"):
-            return Return(token, None if self.current.text == "}" else self.expression())
+            node = Return(token, None if self.current.text == ";" else self.expression())
+        elif self.accept("print"):
+            node = Print(self.in_brackets())
+        elif self.accept("append"):
+            self.expect("(")
+            array = self.expression()
+            self.expect(",")
+            value = self.expression()
+            self.expect(")")
+            node = Append(array, value)
+        else:
+            node = self.simple()
+        self.expect(";")
+        return node
+
+    def for_loop(self):
+        """for (start; condition; step) { body }  becomes  { start; while (condition) { { body } step } }"""
+        self.expect("(")
+        start = [] if self.current.text == ";" else [self.simple()]
+        self.expect(";")
+        token = self.current
+        condition = Literal(Token("name", "true", token.line, token.column))
+        if token.text != ";":
+            condition = self.expression()
+        self.expect(";")
+        step = [] if self.current.text == ")" else [self.simple()]
+        self.expect(")")
+        body = Block(self.block())  # its own block, so the step cannot see variables made inside it
+        return Block(start + [While(condition, [body] + step)])
+
+    def simple(self):
+        """A statement that can also go in the brackets of a for loop."""
+        if self.at_declaration():
+            type = self.type()
+            name = self.name()
+            self.expect("=")
+            return Let(name, type, self.expression())
         if self.at_call():
             return self.call()
-        if self.at_name():
-            target = self.value()
-            self.expect("=")
-            return Assign(target, self.expression())
-        self.fail("a statement")
+        if not self.at_name():
+            self.fail("a statement")
+        target = self.value()
+        token = self.current
+        if self.accept("++") or self.accept("--"):
+            return Assign(target, token, Literal(Token("int", "1", token.line, token.column)))
+        if token.text not in ASSIGNMENTS:
+            self.fail("'='")
+        self.advance()
+        return Assign(target, None if token.text == "=" else token, self.expression())
 
     def at_name(self):
         return self.current.kind == "name" and self.current.text not in KEYWORDS
 
     def at_call(self):
-        return self.at_name() and self.tokens[self.position + 1].text == "("
+        return self.at_name() and self.peek(1).text == "("
+
+    def at_declaration(self):
+        """A declaration starts with a type: "int x", "Point p" or "Point[] ps"."""
+        if self.current.text in TYPES:
+            return True
+        after = self.peek(1)
+        is_name = after.kind == "name" and after.text not in KEYWORDS
+        return self.at_name() and (is_name or after.text == "[" and self.peek(2).text == "]")
 
     def call(self):
         return Call(self.name(), self.bracketed(self.expression))
@@ -331,16 +411,14 @@ class Parser:
             return self.call()
         if self.at_name():
             return Variable(self.advance())
-        if self.accept("-"):
+        if self.accept("-") or self.accept("!"):
             return Unary(token, self.value())
-        if self.accept("not"):
-            return Unary(token, self.expression(COMPARISON))
-        if self.accept("int") or self.accept("float") or self.accept("len"):
+        if any(self.accept(name) for name in ("int", "float", "len", "clone")):
             return Unary(token, self.in_brackets())
-        if token.text == "[":
-            return Array(token, self.bracketed(self.expression, "[", "]"))
         if token.text == "(":
             return self.in_brackets()
+        if token.text == "{":
+            return Array(token, self.bracketed(self.expression, "{", "}"))
         self.fail("a value")
 
     def in_brackets(self):
