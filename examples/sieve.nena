@@ -1,24 +1,19 @@
-fn main() {
-    let limit = 1000000
-    let is_prime: [bool] = []
-    let i = 0
-    while i < limit {
-        append(is_prime, true)
-        i = i + 1
+// Counts the prime numbers below a million.
+void main() {
+    int limit = 1000000;
+    bool[] isPrime = {};
+    for (int i = 0; i < limit; i++) {
+        append(isPrime, true);
     }
 
-    let count = 0
-    let n = 2
-    while n < limit {
-        if is_prime[n] {
-            count = count + 1
-            let multiple = n * n
-            while multiple < limit {
-                is_prime[multiple] = false
-                multiple = multiple + n
+    int count = 0;
+    for (int n = 2; n < limit; n++) {
+        if (isPrime[n]) {
+            count++;
+            for (int multiple = n * n; multiple < limit; multiple += n) {
+                isPrime[multiple] = false;
             }
         }
-        n = n + 1
     }
-    print(count)
+    print(count);
 }
